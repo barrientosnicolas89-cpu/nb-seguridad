@@ -1,39 +1,1104 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Shield,
+  Camera,
+  Video,
+  Wrench,
+  Wifi,
+  PhoneCall,
+  BookOpen,
+  FolderKanban,
+  Users,
+  Lock,
+  LogOut,
+  Plus,
+  Trash2,
+  Search,
+  CheckCircle2,
+  Menu,
+  X,
+} from 'lucide-react';
+import { supabase } from './supabaseClient';
 
-function App() {
+const WHATSAPP_NUMBER = '5493872103319';
+const BUCKET_FOTOS = 'proyectos-fotos';
+const BUCKET_VIDEOS = 'proyectos-videos';
+
+const SERVICIOS = [
+  'Instalación de cámaras de seguridad',
+  'Instalación de cámaras IP y analógicas',
+  'Instalación y configuración de DVR y NVR',
+  'Configuración de visualización desde celulares',
+  'Mantenimiento preventivo y correctivo',
+  'Diagnóstico y solución de problemas',
+  'Configuración de redes y conectividad',
+  'Instalación y configuración de sistemas de vigilancia',
+  'Asesoramiento en seguridad electrónica',
+];
+
+const CATEGORIAS_PROYECTOS = [
+  'Cámaras de seguridad',
+  'Instalaciones residenciales',
+  'Instalaciones comerciales',
+  'DVR y NVR',
+  'Redes y cableado',
+  'Mantenimiento técnico',
+];
+
+const CATEGORIAS_GUIA = [
+  'A. PARTES DE UNA CÁMARA',
+  'B. TIPOS DE CÁMARAS',
+  'C. EQUIPOS DE GRABACIÓN',
+  'D. CONECTIVIDAD Y REDES',
+  'E. INSTALACIÓN Y MANTENIMIENTO',
+  'F. MARCAS Y APLICACIONES',
+];
+
+function getWaUrl(texto) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(texto)}`;
+}
+
+function getVideoEmbed(url) {
+  if (!url) return null;
+  const clean = url.trim();
+  const yt = clean.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  if (yt) return { kind: 'iframe', src: `https://www.youtube.com/embed/${yt[1]}` };
+  const vimeo = clean.match(/(?:vimeo\.com\/)(?:video\/)?(\d+)/);
+  if (vimeo) return { kind: 'iframe', src: `https://player.vimeo.com/video/${vimeo[1]}` };
+  return { kind: 'file', src: clean };
+}
+
+export default function App() {
+  const [tab, setTab] = useState('inicio');
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const [session, setSession] = useState(null);
+  const [proyectos, setProyectos] = useState([]);
+  const [articulos, setArticulos] = useState([]);
+  const [consultas, setConsultas] = useState([]);
+  const [statusMsg, setStatusMsg] = useState('');
+
+  // Filtros públicos
+  const [catProyecto, setCatProyecto] = useState('Todas');
+  const [proyectoActivo, setProyectoActivo] = useState(null);
+  const [catGuia, setCatGuia] = useState('Todas');
+  const [busquedaGuia, setBusquedaGuia] = useState('');
+
+  // Formulario contacto público
+  const [formConsulta, setFormConsulta] = useState({
+    nombre: '',
+    telefono: '',
+    servicio: SERVICIOS[0],
+    descripcion: '',
+  });
+  const [enviandoConsulta, setEnviandoConsulta] = useState(false);
+
+  // Login admin
+  const [emailAdmin, setEmailAdmin] = useState('');
+  const [passwordAdmin, setPasswordAdmin] = useState('');
+
+  // Form admin proyecto
+  const [nuevoProyecto, setNuevoProyecto] = useState({
+    titulo: '',
+    descripcion: '',
+    tipo_instalacion: '',
+    equipos: '',
+    fecha: new Date().toISOString().slice(0, 10),
+    ubicacion: 'Salta Capital y alrededores',
+    categoria: CATEGORIAS_PROYECTOS[0],
+    video_url: '',
+    publicado: true,
+  });
+  const [filesFotos, setFilesFotos] = useState([]);
+  const [fileAntes, setFileAntes] = useState(null);
+  const [fileDespues, setFileDespues] = useState(null);
+  const [fileVideo, setFileVideo] = useState(null);
+
+  // Form admin artículo
+  const [nuevoArticulo, setNuevoArticulo] = useState({
+    titulo: '',
+    categoria: CATEGORIAS_GUIA[0],
+    explicacion: '',
+    ejemplos: '',
+    ventajas_desventajas: '',
+    recomendaciones: '',
+    estado: 'publicado',
+  });
+
+  async function cargarPublicos() {
+    if (!supabase) return;
+    const [{ data: projs }, { data: arts }] = await Promise.all([
+      supabase.from('proyectos').select('*').eq('publicado', true).order('created_at', { ascending: false }),
+      supabase.from('articulos_guia').select('*').eq('estado', 'publicado').order('created_at', { ascending: false }),
+    ]);
+    setProyectos(projs || []);
+    setArticulos(arts || []);
+  }
+
+  async function cargarAdminDatos() {
+    if (!supabase) return;
+    const [{ data: projs }, { data: arts }, { data: cons }] = await Promise.all([
+      supabase.from('proyectos').select('*').order('created_at', { ascending: false }),
+      supabase.from('articulos_guia').select('*').order('created_at', { ascending: false }),
+      supabase.from('consultas').select('*').order('created_at', { ascending: false }),
+    ]);
+    setProyectos(projs || []);
+    setArticulos(arts || []);
+    setConsultas(cons || []);
+  }
+
+  useEffect(() => {
+    cargarPublicos();
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session || null);
+      if (data.session) cargarAdminDatos();
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      if (newSession) cargarAdminDatos();
+      else cargarPublicos();
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function subirArchivo(bucket, file, carpeta) {
+    if (!file || !supabase) return null;
+    const ext = file.name.split('.').pop() || 'bin';
+    const path = `${carpeta}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await supabase.storage.from(bucket).upload(path, file, { upsert: false });
+    if (error) throw error;
+    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  async function handleEnviarConsulta(e) {
+    e.preventDefault();
+    if (!supabase) {
+      setStatusMsg('Falta configurar Supabase en el entorno.');
+      return;
+    }
+    setEnviandoConsulta(true);
+    setStatusMsg('');
+    const { error } = await supabase.from('consultas').insert([formConsulta]);
+    setEnviandoConsulta(false);
+    if (error) {
+      setStatusMsg(`Error al enviar consulta: ${error.message}`);
+      return;
+    }
+    setFormConsulta({ nombre: '', telefono: '', servicio: SERVICIOS[0], descripcion: '' });
+    setStatusMsg('Consulta técnica registrada correctamente. También podés escribirnos por WhatsApp.');
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    if (!supabase) return;
+    setStatusMsg('');
+    const { error } = await supabase.auth.signInWithPassword({
+      email: emailAdmin.trim(),
+      password: passwordAdmin,
+    });
+    if (error) setStatusMsg(`Acceso denegado: ${error.message}`);
+  }
+
+  async function handleLogout() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setConsultas([]);
+  }
+
+  async function handleCrearProyecto(e) {
+    e.preventDefault();
+    if (!supabase || !session) return;
+    setStatusMsg('Subiendo archivos y guardando proyecto...');
+    try {
+      const urlsFotos = [];
+      for (const f of filesFotos) {
+        const url = await subirArchivo(BUCKET_FOTOS, f, 'galeria');
+        if (url) urlsFotos.push(url);
+      }
+      const fotoAntesUrl = fileAntes ? await subirArchivo(BUCKET_FOTOS, fileAntes, 'antes-despues') : null;
+      const fotoDespuesUrl = fileDespues ? await subirArchivo(BUCKET_FOTOS, fileDespues, 'antes-despues') : null;
+
+      let videoFinalUrl = nuevoProyecto.video_url.trim() || null;
+      if (fileVideo) {
+        videoFinalUrl = await subirArchivo(BUCKET_VIDEOS, fileVideo, 'instalaciones');
+      }
+
+      const { error } = await supabase.from('proyectos').insert([
+        {
+          ...nuevoProyecto,
+          fotos: urlsFotos,
+          foto_antes: fotoAntesUrl,
+          foto_despues: fotoDespuesUrl,
+          video_url: videoFinalUrl,
+        },
+      ]);
+      if (error) throw error;
+
+      setNuevoProyecto({
+        titulo: '',
+        descripcion: '',
+        tipo_instalacion: '',
+        equipos: '',
+        fecha: new Date().toISOString().slice(0, 10),
+        ubicacion: 'Salta Capital y alrededores',
+        categoria: CATEGORIAS_PROYECTOS[0],
+        video_url: '',
+        publicado: true,
+      });
+      setFilesFotos([]);
+      setFileAntes(null);
+      setFileDespues(null);
+      setFileVideo(null);
+      setStatusMsg('Proyecto guardado en Supabase.');
+      await cargarAdminDatos();
+    } catch (err) {
+      setStatusMsg(`Error al guardar proyecto: ${err.message}`);
+    }
+  }
+
+  async function handleEliminarProyecto(id) {
+    if (!supabase || !session) return;
+    await supabase.from('proyectos').delete().eq('id', id);
+    await cargarAdminDatos();
+  }
+
+  async function handleCrearArticulo(e) {
+    e.preventDefault();
+    if (!supabase || !session) return;
+    const { error } = await supabase.from('articulos_guia').insert([nuevoArticulo]);
+    if (error) {
+      setStatusMsg(`Error al guardar artículo: ${error.message}`);
+      return;
+    }
+    setNuevoArticulo({
+      titulo: '',
+      categoria: CATEGORIAS_GUIA[0],
+      explicacion: '',
+      ejemplos: '',
+      ventajas_desventajas: '',
+      recomendaciones: '',
+      estado: 'publicado',
+    });
+    setStatusMsg('Artículo guardado en la biblioteca.');
+    await cargarAdminDatos();
+  }
+
+  async function handleEliminarArticulo(id) {
+    if (!supabase || !session) return;
+    await supabase.from('articulos_guia').delete().eq('id', id);
+    await cargarAdminDatos();
+  }
+
+  async function handleEstadoConsulta(id, estado) {
+    if (!supabase || !session) return;
+    await supabase.from('consultas').update({ estado }).eq('id', id);
+    await cargarAdminDatos();
+  }
+
+  const proyectosFiltrados = useMemo(
+    () => (catProyecto === 'Todas' ? proyectos : proyectos.filter((p) => p.categoria === catProyecto)),
+    [proyectos, catProyecto]
+  );
+
+  const articulosFiltrados = useMemo(() => {
+    const q = busquedaGuia.trim().toLowerCase();
+    return articulos.filter((a) => {
+      const okCat = catGuia === 'Todas' || a.categoria === catGuia;
+      const okText =
+        !q ||
+        a.titulo.toLowerCase().includes(q) ||
+        a.explicacion.toLowerCase().includes(q) ||
+        a.categoria.toLowerCase().includes(q);
+      return okCat && okText;
+    });
+  }, [articulos, catGuia, busquedaGuia]);
+
+  const navItems = [
+    { id: 'inicio', label: 'Inicio' },
+    { id: 'servicios', label: 'Servicios' },
+    { id: 'proyectos', label: 'Nuestros proyectos' },
+    { id: 'guia', label: 'Qué debes saber' },
+    { id: 'nosotros', label: 'Nosotros' },
+    { id: 'contacto', label: 'Contacto' },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#050b14] text-white flex flex-col items-center justify-center p-6 text-center">
-      <span className="text-xs uppercase tracking-widest text-[#00d4ff] mb-2">
-        Salta Capital y alrededores
-      </span>
-      <h1 className="text-4xl font-bold mb-3">NB Seguridad</h1>
-      <p className="text-slate-300 max-w-xl mb-6">
-        Tu seguridad, nuestra prioridad. Protegemos lo que más importa con soluciones en
-        videovigilancia, redes y seguridad electrónica.
-      </p>
+    <div className="min-h-screen bg-[#050b14] text-white flex flex-col">
+      {/* HEADER */}
+      <header className="sticky top-0 z-40 bg-[#0a1628]/95 backdrop-blur border-b border-[#0066ff]/30">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <button
+            onClick={() => setTab('inicio')}
+            className="flex items-center gap-2.5 text-left"
+          >
+            <div className="w-10 h-10 rounded-lg bg-[#0066ff]/20 border border-[#00d4ff] flex items-center justify-center">
+              <Shield className="w-5 h-5 text-[#00d4ff]" />
+            </div>
+            <div>
+              <div className="font-bold tracking-wide text-sm sm:text-base">NB SEGURIDAD</div>
+              <div className="text-[11px] text-[#00d4ff]">Tu seguridad, nuestra prioridad</div>
+            </div>
+          </button>
+
+          <nav className="hidden lg:flex items-center gap-5 text-sm">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`transition ${
+                  tab === item.id ? 'text-[#00d4ff] font-semibold' : 'text-slate-200 hover:text-[#00d4ff]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="hidden sm:flex items-center gap-2">
+            <a
+              href={getWaUrl('Hola NB Seguridad, quiero solicitar un presupuesto en Salta Capital y alrededores.')}
+              target="_blank"
+              rel="noreferrer"
+              className="px-4 py-2 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-sm font-semibold transition"
+            >
+              Solicitá tu presupuesto
+            </a>
+            <button
+              onClick={() => setTab('admin')}
+              className="p-2 rounded-lg border border-slate-700 hover:border-[#00d4ff] text-slate-300"
+              title="Panel de administración"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="lg:hidden p-2 rounded-lg border border-slate-700"
+            aria-label="Menú"
+          >
+            {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        {menuOpen && (
+          <div className="lg:hidden px-4 pb-4 space-y-2 border-t border-slate-800 bg-[#0a1628]">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setTab(item.id);
+                  setMenuOpen(false);
+                }}
+                className="block w-full text-left py-2 text-sm text-slate-200"
+              >
+                {item.label}
+              </button>
+            ))}
+            <button
+              onClick={() => {
+                setTab('admin');
+                setMenuOpen(false);
+              }}
+              className="block w-full text-left py-2 text-sm text-[#00d4ff]"
+            >
+              Panel Admin
+            </button>
+          </div>
+        )}
+      </header>
+
+      {statusMsg && (
+        <div className="bg-[#0066ff]/20 border-b border-[#00d4ff]/40 px-4 py-2.5 text-center text-sm text-[#00d4ff] flex items-center justify-center gap-3">
+          <span>{statusMsg}</span>
+          <button onClick={() => setStatusMsg('')} className="text-xs underline">
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {/* CONTENIDO PRINCIPAL */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-10 space-y-12">
+        {tab === 'inicio' && (
+          <section className="space-y-12">
+            <div className="rounded-2xl bg-gradient-to-br from-[#0a1628] via-[#071122] to-[#050b14] border border-[#0066ff]/40 p-6 sm:p-10 space-y-6">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0066ff]/20 border border-[#00d4ff]/50 text-xs text-[#00d4ff]">
+                Salta Capital y alrededores · Argentina
+              </div>
+              <h1 className="text-3xl sm:text-5xl font-bold leading-tight max-w-3xl">
+                Protegemos lo que más importa. Soluciones en seguridad electrónica, videovigilancia y tecnología para tu hogar y negocio
+              </h1>
+              <p className="text-slate-300 max-w-2xl text-base sm:text-lg">
+                Tu seguridad, nuestra prioridad. Instalación, configuración, mantenimiento y asesoramiento técnico con enfoque profesional.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href={getWaUrl('Hola NB Seguridad, quiero solicitar un presupuesto.')}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-6 py-3 rounded-xl bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition"
+                >
+                  Solicitá tu presupuesto
+                </a>
+                <button
+                  onClick={() => setTab('servicios')}
+                  className="px-6 py-3 rounded-xl border border-[#00d4ff]/60 text-[#00d4ff] hover:bg-[#00d4ff]/10 font-semibold transition"
+                >
+                  Ver servicios
+                </button>
+                <button
+                  onClick={() => setTab('proyectos')}
+                  className="px-6 py-3 rounded-xl border border-slate-700 text-slate-200 hover:border-slate-500 font-semibold transition"
+                >
+                  Últimos proyectos
+                </button>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-5">
+              <div className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2">
+                <Camera className="w-6 h-6 text-[#00d4ff]" />
+                <h2 className="font-semibold text-lg">Videovigilancia a medida</h2>
+                <p className="text-sm text-slate-300">Cámaras IP, analógicas, DVR/NVR y acceso remoto desde celulares.</p>
+              </div>
+              <div className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2">
+                <Wifi className="w-6 h-6 text-[#00d4ff]" />
+                <h2 className="font-semibold text-lg">Redes y conectividad</h2>
+                <p className="text-sm text-slate-300">Cableado estructurado, switches, PoE y diagnóstico de fallas.</p>
+              </div>
+              <div className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2">
+                <Wrench className="w-6 h-6 text-[#00d4ff]" />
+                <h2 className="font-semibold text-lg">Soporte y mantenimiento</h2>
+                <p className="text-sm text-slate-300">Mantenimiento preventivo, correctivo y asesoramiento honesto.</p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-2xl font-bold flex items-center gap-2">
+                  <FolderKanban className="w-6 h-6 text-[#00d4ff]" /> Últimos proyectos publicados
+                </h2>
+                <button onClick={() => setTab('proyectos')} className="text-sm text-[#00d4ff] hover:underline">
+                  Ver todos
+                </button>
+              </div>
+              {proyectos.length === 0 ? (
+                <div className="p-6 rounded-xl bg-[#0a1628]/60 border border-slate-800 text-slate-400 text-sm">
+                  Aún no hay proyectos publicados. Cargá tus trabajos reales desde el Panel de Administración.
+                </div>
+              ) : (
+                <div className="grid md:grid-cols-3 gap-5">
+                  {proyectos.slice(0, 3).map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        setProyectoActivo(p);
+                        setTab('proyectos');
+                      }}
+                      className="text-left rounded-xl bg-[#0a1628] border border-slate-800 hover:border-[#00d4ff] overflow-hidden transition"
+                    >
+                      {p.foto_despues || p.fotos?.[0] ? (
+                        <img
+                          src={p.foto_despues || p.fotos[0]}
+                          alt={p.titulo}
+                          className="w-full h-44 object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-44 bg-[#050b14] flex items-center justify-center text-slate-500 text-sm">
+                          Sin fotografía
+                        </div>
+                      )}
+                      <div className="p-4 space-y-1">
+                        <div className="text-xs text-[#00d4ff]">{p.categoria}</div>
+                        <div className="font-semibold">{p.titulo}</div>
+                        <div className="text-xs text-slate-400">{p.ubicacion}</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {tab === 'servicios' && (
+          <section className="space-y-6">
+            <div>
+              <h1 className="text-3xl font-bold">Servicios</h1>
+              <p className="text-slate-300 mt-1">
+                Soluciones en seguridad electrónica y redes para hogares, comercios y empresas en Salta Capital y alrededores.
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {SERVICIOS.map((servicio) => (
+                <div
+                  key={servicio}
+                  className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="w-10 h-10 rounded-lg bg-[#0066ff]/20 flex items-center justify-center text-[#00d4ff]">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <h2 className="font-semibold text-lg">{servicio}</h2>
+                    <p className="text-sm text-slate-300">
+                      Evaluación técnica, montaje prolijo y pruebas de funcionamiento adaptadas a tu necesidad.
+                    </p>
+                  </div>
+                  <a
+                    href={getWaUrl(`Hola NB Seguridad, quiero consultar por: ${servicio}.`)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex justify-center px-4 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-sm font-semibold transition"
+                  >
+                    Solicitar presupuesto
+                  </a>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {tab === 'proyectos' && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="text-3xl font-bold">Nuestros proyectos</h1>
+                <p className="text-slate-300 text-sm">Instalaciones reales con registro fotográfico y video.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['Todas', ...CATEGORIAS_PROYECTOS].map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setCatProyecto(cat)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                      catProyecto === cat
+                        ? 'bg-[#0066ff] border-[#00d4ff] text-white'
+                        : 'bg-[#0a1628] border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {proyectosFiltrados.length === 0 ? (
+              <div className="p-8 rounded-xl bg-[#0a1628] border border-slate-800 text-slate-400">
+                No hay proyectos en esta categoría todavía.
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {proyectosFiltrados.map((p) => (
+                  <article
+                    key={p.id}
+                    className="rounded-xl bg-[#0a1628] border border-slate-800 overflow-hidden flex flex-col"
+                  >
+                    {p.foto_despues || p.fotos?.[0] ? (
+                      <img src={p.foto_despues || p.fotos[0]} alt={p.titulo} className="w-full h-48 object-cover" />
+                    ) : (
+                      <div className="w-full h-48 bg-[#050b14] flex items-center justify-center text-slate-500 text-sm">
+                        Sin fotografía
+                      </div>
+                    )}
+                    <div className="p-5 space-y-2 flex-1 flex flex-col justify-between">
+                      <div className="space-y-1.5">
+                        <div className="text-xs text-[#00d4ff]">{p.categoria}</div>
+                        <h2 className="font-bold text-lg">{p.titulo}</h2>
+                        <p className="text-sm text-slate-300">{p.descripcion}</p>
+                        {p.equipos && <p className="text-xs text-slate-400">Equipos: {p.equipos}</p>}
+                        <p className="text-xs text-slate-400">
+                          {p.ubicacion} {p.fecha ? `· ${p.fecha}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => setProyectoActivo(p)}
+                        className="mt-3 w-full py-2 rounded-lg border border-[#00d4ff]/60 text-[#00d4ff] hover:bg-[#00d4ff]/10 text-sm font-medium"
+                      >
+                        Ver detalle, antes/después y video
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {proyectoActivo && (
+              <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+                <div className="max-w-3xl w-full rounded-2xl bg-[#0a1628] border border-[#0066ff]/50 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <div className="text-xs text-[#00d4ff]">{proyectoActivo.categoria}</div>
+                      <h3 className="text-2xl font-bold">{proyectoActivo.titulo}</h3>
+                    </div>
+                    <button onClick={() => setProyectoActivo(null)} className="p-1.5 rounded-lg border border-slate-700">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <p className="text-slate-300 text-sm">{proyectoActivo.descripcion}</p>
+
+                  {(proyectoActivo.foto_antes || proyectoActivo.foto_despues) && (
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {proyectoActivo.foto_antes && (
+                        <div>
+                          <div className="text-xs text-slate-400 mb-1">Antes</div>
+                          <img src={proyectoActivo.foto_antes} alt="Antes" className="w-full h-48 object-cover rounded-lg" />
+                        </div>
+                      )}
+                      {proyectoActivo.foto_despues && (
+                        <div>
+                          <div className="text-xs text-[#00d4ff] mb-1">Después</div>
+                          <img src={proyectoActivo.foto_despues} alt="Después" className="w-full h-48 object-cover rounded-lg" />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {proyectoActivo.fotos?.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {proyectoActivo.fotos.map((url, idx) => (
+                        <img key={idx} src={url} alt={`Foto ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
+                      ))}
+                    </div>
+                  )}
+
+                  {proyectoActivo.video_url && (() => {
+                    const emb = getVideoEmbed(proyectoActivo.video_url);
+                    if (!emb) return null;
+                    return (
+                      <div className="space-y-2">
+                        <div className="text-sm font-semibold flex items-center gap-2 text-[#00d4ff]">
+                          <Video className="w-4 h-4" /> Video de la instalación
+                        </div>
+                        {emb.kind === 'iframe' ? (
+                          <div className="aspect-video rounded-xl overflow-hidden border border-slate-700">
+                            <iframe
+                              src={emb.src}
+                              title={proyectoActivo.titulo}
+                              className="w-full h-full"
+                              allowFullScreen
+                            />
+                          </div>
+                        ) : (
+                          <video src={emb.src} controls preload="metadata" className="w-full rounded-xl border border-slate-700" />
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'guia' && (
+          <section className="space-y-6">
+            <div>
+              <h1 className="text-3xl font-bold flex items-center gap-2">
+                <BookOpen className="w-7 h-7 text-[#00d4ff]" /> Qué debes saber
+              </h1>
+              <p className="text-slate-300 text-sm mt-1">
+                Biblioteca técnica sobre cámaras, grabación, redes, mantenimiento y aplicaciones.
+              </p>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-3">
+              <div className="md:col-span-2 relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <input
+                  value={busquedaGuia}
+                  onChange={(e) => setBusquedaGuia(e.target.value)}
+                  placeholder="Buscar artículos (IP, PoE, DVR, Dahua, Hikvision...)"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-[#0a1628] border border-slate-700 text-sm"
+                />
+              </div>
+              <select
+                value={catGuia}
+                onChange={(e) => setCatGuia(e.target.value)}
+                className="px-3 py-2.5 rounded-lg bg-[#0a1628] border border-slate-700 text-sm"
+              >
+                <option value="Todas">Todas las categorías</option>
+                {CATEGORIAS_GUIA.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {articulosFiltrados.length === 0 ? (
+              <div className="p-8 rounded-xl bg-[#0a1628] border border-slate-800 text-slate-400">
+                No hay artículos publicados que coincidan con la búsqueda.
+              </div>
+            ) : (
+              <div className="grid md:grid-cols-2 gap-5">
+                {articulosFiltrados.map((a) => (
+                  <article key={a.id} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2">
+                    <div className="text-xs text-[#00d4ff]">{a.categoria}</div>
+                    <h2 className="text-xl font-bold">{a.titulo}</h2>
+                    <p className="text-sm text-slate-300">{a.explicacion}</p>
+                    {a.ejemplos && <p className="text-xs text-slate-400">Ejemplos: {a.ejemplos}</p>}
+                    {a.recomendaciones && <p className="text-xs text-slate-300">Recomendaciones: {a.recomendaciones}</p>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'nosotros' && (
+          <section className="max-w-3xl space-y-4 rounded-2xl bg-[#0a1628] border border-slate-800 p-7">
+            <h1 className="text-3xl font-bold flex items-center gap-2">
+              <Users className="w-7 h-7 text-[#00d4ff]" /> Nosotros
+            </h1>
+            <p className="text-slate-200 leading-relaxed text-lg">
+              En NB Seguridad trabajamos para brindar soluciones tecnológicas que ayuden a proteger hogares, comercios y espacios de trabajo. Nos enfocamos en la instalación, configuración, mantenimiento y asesoramiento en sistemas de videovigilancia, priorizando la atención personalizada y el compromiso con cada proyecto.
+            </p>
+            <p className="text-sm text-[#00d4ff]">Zona de atención: Salta Capital y alrededores, Argentina.</p>
+          </section>
+        )}
+
+        {tab === 'contacto' && (
+          <section className="grid lg:grid-cols-2 gap-8">
+            <div className="space-y-4">
+              <h1 className="text-3xl font-bold">Contacto</h1>
+              <p className="text-slate-300">
+                Completá el formulario técnico para dejar tu consulta registrada o escribinos directo por WhatsApp.
+              </p>
+              <a
+                href={getWaUrl('Hola NB Seguridad, quiero realizar una consulta técnica.')}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition"
+              >
+                <PhoneCall className="w-4 h-4" /> WhatsApp: 3872103319
+              </a>
+            </div>
+
+            <form onSubmit={handleEnviarConsulta} className="p-6 rounded-2xl bg-[#0a1628] border border-slate-800 space-y-4">
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Nombre del cliente</label>
+                <input
+                  required
+                  value={formConsulta.nombre}
+                  onChange={(e) => setFormConsulta({ ...formConsulta, nombre: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Teléfono</label>
+                <input
+                  required
+                  value={formConsulta.telefono}
+                  onChange={(e) => setFormConsulta({ ...formConsulta, telefono: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Servicio solicitado</label>
+                <select
+                  value={formConsulta.servicio}
+                  onChange={(e) => setFormConsulta({ ...formConsulta, servicio: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                >
+                  {SERVICIOS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-300 mb-1">Descripción del problema o necesidad</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={formConsulta.descripcion}
+                  onChange={(e) => setFormConsulta({ ...formConsulta, descripcion: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={enviandoConsulta}
+                className="w-full py-3 rounded-xl bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition disabled:opacity-50"
+              >
+                {enviandoConsulta ? 'Enviando...' : 'Enviar consulta técnica'}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {tab === 'admin' && (
+          <section className="space-y-8">
+            {!session ? (
+              <form
+                onSubmit={handleLogin}
+                className="max-w-md mx-auto p-6 rounded-2xl bg-[#0a1628] border border-slate-800 space-y-4"
+              >
+                <h1 className="text-2xl font-bold flex items-center gap-2">
+                  <Lock className="w-5 h-5 text-[#00d4ff]" /> Acceso Administrador
+                </h1>
+                <p className="text-xs text-slate-400">
+                  Ingresá con el usuario y contraseña creados en Supabase Authentication.
+                </p>
+                <input
+                  type="email"
+                  required
+                  placeholder="Correo administrador"
+                  value={emailAdmin}
+                  onChange={(e) => setEmailAdmin(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                />
+                <input
+                  type="password"
+                  required
+                  placeholder="Contraseña"
+                  value={passwordAdmin}
+                  onChange={(e) => setPasswordAdmin(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold"
+                >
+                  Iniciar sesión
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-8">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-2xl font-bold">Panel de Administración — NB Seguridad</h1>
+                    <p className="text-xs text-slate-400">Sesión activa: {session.user.email}</p>
+                  </div>
+                  <button
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-700 hover:border-red-400 text-sm"
+                  >
+                    <LogOut className="w-4 h-4" /> Cerrar sesión
+                  </button>
+                </div>
+
+                {/* CONSULTAS RECIBIDAS */}
+                <div className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-3">
+                  <h2 className="text-xl font-bold">Consultas recibidas ({consultas.length})</h2>
+                  {consultas.length === 0 ? (
+                    <p className="text-sm text-slate-400">No hay consultas registradas todavía.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {consultas.map((c) => (
+                        <div key={c.id} className="p-4 rounded-lg bg-[#050b14] border border-slate-800 flex flex-wrap justify-between gap-3">
+                          <div className="space-y-1 text-sm">
+                            <div className="font-semibold">{c.nombre} · {c.telefono}</div>
+                            <div className="text-xs text-[#00d4ff]">{c.servicio}</div>
+                            <p className="text-slate-300">{c.descripcion}</p>
+                          </div>
+                          <select
+                            value={c.estado}
+                            onChange={(e) => handleEstadoConsulta(c.id, e.target.value)}
+                            className="h-9 px-3 rounded-lg bg-[#0a1628] border border-slate-700 text-xs"
+                          >
+                            <option value="nueva">nueva</option>
+                            <option value="en revisión">en revisión</option>
+                            <option value="presupuestada">presupuestada</option>
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* NUEVO PROYECTO */}
+                <form onSubmit={handleCrearProyecto} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <Plus className="w-5 h-5 text-[#00d4ff]" /> Publicar proyecto
+                  </h2>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <input
+                      required
+                      placeholder="Título del proyecto"
+                      value={nuevoProyecto.titulo}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, titulo: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <select
+                      value={nuevoProyecto.categoria}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, categoria: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    >
+                      {CATEGORIAS_PROYECTOS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      placeholder="Tipo de instalación"
+                      value={nuevoProyecto.tipo_instalacion}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, tipo_instalacion: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <input
+                      placeholder="Equipos utilizados"
+                      value={nuevoProyecto.equipos}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, equipos: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <input
+                      placeholder="Ubicación"
+                      value={nuevoProyecto.ubicacion}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, ubicacion: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <input
+                      placeholder="URL de video (YouTube, Vimeo o .mp4)"
+                      value={nuevoProyecto.video_url}
+                      onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, video_url: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                  </div>
+                  <textarea
+                    required
+                    placeholder="Descripción del proyecto"
+                    value={nuevoProyecto.descripcion}
+                    onChange={(e) => setNuevoProyecto({ ...nuevoProyecto, descripcion: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                  />
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <label className="space-y-1">
+                      <span>Fotos galería</span>
+                      <input type="file" accept="image/*" multiple onChange={(e) => setFilesFotos(Array.from(e.target.files || []))} />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Foto Antes</span>
+                      <input type="file" accept="image/*" onChange={(e) => setFileAntes(e.target.files?.[0] || null)} />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Foto Después</span>
+                      <input type="file" accept="image/*" onChange={(e) => setFileDespues(e.target.files?.[0] || null)} />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Video corto (.mp4/.webm)</span>
+                      <input type="file" accept="video/mp4,video/webm" onChange={(e) => setFileVideo(e.target.files?.[0] || null)} />
+                    </label>
+                  </div>
+                  <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm">
+                    Guardar proyecto
+                  </button>
+
+                  <div className="pt-3 space-y-2">
+                    {proyectos.map((p) => (
+                      <div key={p.id} className="flex items-center justify-between p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm">
+                        <span>{p.titulo} ({p.categoria})</span>
+                        <button onClick={() => handleEliminarProyecto(p.id)} className="text-red-400 hover:text-red-300">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </form>
+
+                {/* NUEVO ARTÍCULO */}
+                <form onSubmit={handleCrearArticulo} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
+                  <h2 className="text-xl font-bold flex items-center gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-[#00d4ff]" /> Publicar artículo en "Qué debes saber"
+                  </h2>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <input
+                      required
+                      placeholder="Título del artículo"
+                      value={nuevoArticulo.titulo}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, titulo: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <select
+                      value={nuevoArticulo.categoria}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, categoria: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    >
+                      {CATEGORIAS_GUIA.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={nuevoArticulo.estado}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, estado: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    >
+                      <option value="publicado">publicado</option>
+                      <option value="borrador">borrador</option>
+                    </select>
+                  </div>
+                  <textarea
+                    required
+                    placeholder="Explicación sencilla"
+                    value={nuevoArticulo.explicacion}
+                    onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, explicacion: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                  />
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <input
+                      placeholder="Ejemplos prácticos"
+                      value={nuevoArticulo.ejemplos}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, ejemplos: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <input
+                      placeholder="Ventajas y desventajas"
+                      value={nuevoArticulo.ventajas_desventajas}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, ventajas_desventajas: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                    <input
+                      placeholder="Recomendaciones"
+                      value={nuevoArticulo.recomendaciones}
+                      onChange={(e) => setNuevoArticulo({ ...nuevoArticulo, recomendaciones: e.target.value })}
+                      className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
+                    />
+                  </div>
+                  <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm">
+                    Guardar artículo
+                  </button>
+
+                  <div className="pt-3 space-y-2">
+                    {articulos.map((a) => (
+                      <div key={a.id} className="flex items-center justify-between p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm">
+                        <span>{a.titulo} · <em className="text-[#00d4ff]">{a.estado}</em></span>
+                        <button onClick={() => handleEliminarArticulo(a.id)} className="text-red-400 hover:text-red-300">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </form>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* FOOTER */}
+      <footer className="border-t border-slate-800 bg-[#0a1628] py-6 px-4 text-center text-xs text-slate-400">
+        NB Seguridad · Tu seguridad, nuestra prioridad · Salta Capital y alrededores, Argentina
+      </footer>
+
+      {/* BOTÓN FLOTANTE WHATSAPP */}
       <a
-        href="https://wa.me/5493872103319?text=Hola%20NB%20Seguridad%2C%20solicit%C3%A1%20tu%20presupuesto."
+        href={getWaUrl('Hola NB Seguridad, necesito asistencia técnica.')}
         target="_blank"
         rel="noreferrer"
-        className="px-6 py-3 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition"
+        className="fixed bottom-5 right-5 z-40 px-4 py-3 rounded-full bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-white font-semibold text-sm shadow-lg flex items-center gap-2 transition"
       >
-        Solicitá tu presupuesto
+        <PhoneCall className="w-4 h-4" /> WhatsApp
       </a>
-      <button
-        onClick={() => setMenuOpen(!menuOpen)}
-        className="mt-6 text-sm text-slate-400 underline"
-      >
-        {menuOpen ? 'Ocultar nota técnica' : 'Ver estado del despliegue'}
-      </button>
-      {menuOpen && (
-        <p className="mt-3 text-xs text-slate-400">
-          Build listo para conectar Supabase y cargar proyectos/artículos desde el panel.
-        </p>
-      )}
     </div>
   );
 }
-
-export default App;
