@@ -75,6 +75,10 @@ const ARTICULO_VACIO = {
   ventajas_desventajas: '',
   recomendaciones: '',
   estado: 'publicado',
+  foto_1: null,
+  foto_2: null,
+  foto_3: null,
+  foto_4: null,
 };
 
 function getWaUrl(texto) {
@@ -188,6 +192,7 @@ export default function App() {
   // Form admin artículo (crear / editar)
   const [editandoArticuloId, setEditandoArticuloId] = useState(null);
   const [nuevoArticulo, setNuevoArticulo] = useState(ARTICULO_VACIO);
+  const [filesArticulo, setFilesArticulo] = useState([null, null, null, null]);
   const [guardandoArticulo, setGuardandoArticulo] = useState(false);
 
   async function cargarPublicos() {
@@ -383,6 +388,7 @@ export default function App() {
   function cancelarEdicionArticulo() {
     setEditandoArticuloId(null);
     setNuevoArticulo(ARTICULO_VACIO);
+    setFilesArticulo([null, null, null, null]);
   }
 
   function handleIniciarEdicionArticulo(a) {
@@ -395,7 +401,12 @@ export default function App() {
       ventajas_desventajas: a.ventajas_desventajas || '',
       recomendaciones: a.recomendaciones || '',
       estado: a.estado || 'publicado',
+      foto_1: a.foto_1 || null,
+      foto_2: a.foto_2 || null,
+      foto_3: a.foto_3 || null,
+      foto_4: a.foto_4 || null,
     });
+    setFilesArticulo([null, null, null, null]);
     setStatusMsg(`Editando artículo: "${a.titulo}"`);
   }
 
@@ -403,17 +414,37 @@ export default function App() {
     e.preventDefault();
     if (!supabase || !session) return;
     setGuardandoArticulo(true);
+    setStatusMsg(editandoArticuloId ? 'Actualizando artículo...' : 'Subiendo imágenes y guardando artículo...');
     try {
+      const actual = editandoArticuloId ? articulos.find((a) => a.id === editandoArticuloId) : null;
+      const urls = await Promise.all(
+        [0, 1, 2, 3].map(async (idx) => {
+          const key = `foto_${idx + 1}`;
+          if (filesArticulo[idx]) {
+            return await subirArchivo(BUCKET_FOTOS, filesArticulo[idx], 'guia-articulos');
+          }
+          return nuevoArticulo[key] ?? actual?.[key] ?? null;
+        })
+      );
+
+      const payload = {
+        ...nuevoArticulo,
+        foto_1: urls[0],
+        foto_2: urls[1],
+        foto_3: urls[2],
+        foto_4: urls[3],
+      };
+
       if (editandoArticuloId) {
         const { error } = await supabase
           .from('articulos_guia')
-          .update(nuevoArticulo)
+          .update(payload)
           .eq('id', editandoArticuloId);
         if (error) throw error;
         cancelarEdicionArticulo();
         setStatusMsg('Artículo actualizado correctamente.');
       } else {
-        const { error } = await supabase.from('articulos_guia').insert([nuevoArticulo]);
+        const { error } = await supabase.from('articulos_guia').insert([payload]);
         if (error) throw error;
         cancelarEdicionArticulo();
         setStatusMsg('Artículo guardado en la biblioteca.');
@@ -899,33 +930,6 @@ export default function App() {
                 </div>
               </div>
             )}
-
-            {imagenAmpliada && (
-              <div
-                onClick={() => setImagenAmpliada(null)}
-                className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-4"
-              >
-                <div onClick={(e) => e.stopPropagation()} className="max-w-5xl w-full space-y-3">
-                  <div className="flex items-center justify-between gap-4 text-sm">
-                    <span className="text-[#00d4ff] font-medium truncate">{imagenAmpliada.titulo}</span>
-                    <button
-                      type="button"
-                      onClick={() => setImagenAmpliada(null)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0a1628] border border-slate-700 hover:border-[#00d4ff] flex items-center gap-1.5"
-                    >
-                      <X className="w-4 h-4" /> Cerrar
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-center max-h-[82vh] overflow-auto rounded-xl border border-[#0066ff]/40 bg-[#050b14]">
-                    <img
-                      src={imagenAmpliada.src}
-                      alt={imagenAmpliada.titulo}
-                      className="max-h-[80vh] w-auto max-w-full object-contain"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
           </section>
         )}
 
@@ -970,15 +974,39 @@ export default function App() {
               </div>
             ) : (
               <div className="grid md:grid-cols-2 gap-5">
-                {articulosFiltrados.map((a) => (
-                  <article key={a.id} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2">
-                    <div className="text-xs text-[#00d4ff]">{a.categoria}</div>
-                    <h2 className="text-xl font-bold">{a.titulo}</h2>
-                    <p className="text-sm text-slate-300">{a.explicacion}</p>
-                    {a.ejemplos && <p className="text-xs text-slate-400">Ejemplos: {a.ejemplos}</p>}
-                    {a.recomendaciones && <p className="text-xs text-slate-300">Recomendaciones: {a.recomendaciones}</p>}
-                  </article>
-                ))}
+                {articulosFiltrados.map((a) => {
+                  const fotosArt = [a.foto_1, a.foto_2, a.foto_3, a.foto_4].filter(Boolean);
+                  return (
+                    <article key={a.id} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-2.5">
+                      <div className="text-xs text-[#00d4ff]">{a.categoria}</div>
+                      <h2 className="text-xl font-bold">{a.titulo}</h2>
+                      <p className="text-sm text-slate-300">{a.explicacion}</p>
+                      {fotosArt.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                          {fotosArt.map((url, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => setImagenAmpliada({ src: url, titulo: `${a.titulo} — Imagen ${i + 1}` })}
+                              className="group block w-full"
+                            >
+                              <img
+                                src={url}
+                                alt={`${a.titulo} ${i + 1}`}
+                                className="w-full h-24 object-cover rounded-lg border border-slate-700 group-hover:border-[#00d4ff] transition cursor-zoom-in"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {a.ejemplos && <p className="text-xs text-slate-400">Ejemplos: {a.ejemplos}</p>}
+                      {a.ventajas_desventajas && (
+                        <p className="text-xs text-slate-400">Ventajas y desventajas: {a.ventajas_desventajas}</p>
+                      )}
+                      {a.recomendaciones && <p className="text-xs text-slate-300">Recomendaciones: {a.recomendaciones}</p>}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1353,6 +1381,51 @@ export default function App() {
                       className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
                     />
                   </div>
+
+                  {/* 4 CAMPOS DE FOTOS PARA EL ARTÍCULO */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    {[0, 1, 2, 3].map((idx) => {
+                      const key = `foto_${idx + 1}`;
+                      const previewActual = nuevoArticulo[key];
+                      return (
+                        <div key={key} className="p-3 rounded-lg bg-[#050b14] border border-slate-700 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-300 font-medium">Foto {idx + 1}</span>
+                            {previewActual && (
+                              <button
+                                type="button"
+                                onClick={() => setNuevoArticulo((prev) => ({ ...prev, [key]: null }))}
+                                className="text-[11px] text-red-400 hover:underline"
+                              >
+                                Quitar
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null;
+                              setFilesArticulo((prev) => {
+                                const copia = [...prev];
+                                copia[idx] = file;
+                                return copia;
+                              });
+                            }}
+                            className="w-full text-[11px] text-slate-300"
+                          />
+                          {previewActual && (
+                            <img
+                              src={previewActual}
+                              alt={`Vista previa ${idx + 1}`}
+                              className="w-full h-20 object-cover rounded border border-slate-800"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={guardandoArticulo}
@@ -1399,6 +1472,34 @@ export default function App() {
               </div>
             )}
           </section>
+        )}
+
+        {/* LIGHTBOX GLOBAL (PROYECTOS + QUÉ DEBES SABER) */}
+        {imagenAmpliada && (
+          <div
+            onClick={() => setImagenAmpliada(null)}
+            className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-4"
+          >
+            <div onClick={(e) => e.stopPropagation()} className="max-w-5xl w-full space-y-3">
+              <div className="flex items-center justify-between gap-4 text-sm">
+                <span className="text-[#00d4ff] font-medium truncate">{imagenAmpliada.titulo}</span>
+                <button
+                  type="button"
+                  onClick={() => setImagenAmpliada(null)}
+                  className="px-3 py-1.5 rounded-lg bg-[#0a1628] border border-slate-700 hover:border-[#00d4ff] flex items-center gap-1.5"
+                >
+                  <X className="w-4 h-4" /> Cerrar
+                </button>
+              </div>
+              <div className="flex items-center justify-center max-h-[82vh] overflow-auto rounded-xl border border-[#0066ff]/40 bg-[#050b14]">
+                <img
+                  src={imagenAmpliada.src}
+                  alt={imagenAmpliada.titulo}
+                  className="max-h-[80vh] w-auto max-w-full object-contain"
+                />
+              </div>
+            </div>
+          </div>
         )}
       </main>
 
