@@ -12,6 +12,7 @@ import {
   Lock,
   LogOut,
   Plus,
+  Pencil,
   Trash2,
   Search,
   CheckCircle2,
@@ -54,6 +55,28 @@ const CATEGORIAS_GUIA = [
   'F. MARCAS Y APLICACIONES',
 ];
 
+const PROYECTO_VACIO = {
+  titulo: '',
+  descripcion: '',
+  tipo_instalacion: '',
+  equipos: '',
+  fecha: new Date().toISOString().slice(0, 10),
+  ubicacion: 'Salta Capital y alrededores',
+  categoria: CATEGORIAS_PROYECTOS[0],
+  video_url: '',
+  publicado: true,
+};
+
+const ARTICULO_VACIO = {
+  titulo: '',
+  categoria: CATEGORIAS_GUIA[0],
+  explicacion: '',
+  ejemplos: '',
+  ventajas_desventajas: '',
+  recomendaciones: '',
+  estado: 'publicado',
+};
+
 function getWaUrl(texto) {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(texto)}`;
 }
@@ -81,6 +104,7 @@ export default function App() {
   // Filtros públicos
   const [catProyecto, setCatProyecto] = useState('Todas');
   const [proyectoActivo, setProyectoActivo] = useState(null);
+  const [videoError, setVideoError] = useState(false);
   const [catGuia, setCatGuia] = useState('Todas');
   const [busquedaGuia, setBusquedaGuia] = useState('');
 
@@ -97,33 +121,19 @@ export default function App() {
   const [emailAdmin, setEmailAdmin] = useState('');
   const [passwordAdmin, setPasswordAdmin] = useState('');
 
-  // Form admin proyecto
-  const [nuevoProyecto, setNuevoProyecto] = useState({
-    titulo: '',
-    descripcion: '',
-    tipo_instalacion: '',
-    equipos: '',
-    fecha: new Date().toISOString().slice(0, 10),
-    ubicacion: 'Salta Capital y alrededores',
-    categoria: CATEGORIAS_PROYECTOS[0],
-    video_url: '',
-    publicado: true,
-  });
+  // Form admin proyecto (crear / editar)
+  const [editandoProyectoId, setEditandoProyectoId] = useState(null);
+  const [nuevoProyecto, setNuevoProyecto] = useState(PROYECTO_VACIO);
   const [filesFotos, setFilesFotos] = useState([]);
   const [fileAntes, setFileAntes] = useState(null);
   const [fileDespues, setFileDespues] = useState(null);
   const [fileVideo, setFileVideo] = useState(null);
+  const [guardandoProyecto, setGuardandoProyecto] = useState(false);
 
-  // Form admin artículo
-  const [nuevoArticulo, setNuevoArticulo] = useState({
-    titulo: '',
-    categoria: CATEGORIAS_GUIA[0],
-    explicacion: '',
-    ejemplos: '',
-    ventajas_desventajas: '',
-    recomendaciones: '',
-    estado: 'publicado',
-  });
+  // Form admin artículo (crear / editar)
+  const [editandoArticuloId, setEditandoArticuloId] = useState(null);
+  const [nuevoArticulo, setNuevoArticulo] = useState(ARTICULO_VACIO);
+  const [guardandoArticulo, setGuardandoArticulo] = useState(false);
 
   async function cargarPublicos() {
     if (!supabase) return;
@@ -165,11 +175,18 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    setVideoError(false);
+  }, [proyectoActivo]);
+
   async function subirArchivo(bucket, file, carpeta) {
     if (!file || !supabase) return null;
-    const ext = file.name.split('.').pop() || 'bin';
+    const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
     const path = `${carpeta}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error } = await supabase.storage.from(bucket).upload(path, file, { upsert: false });
+    const { error } = await supabase.storage.from(bucket).upload(path, file, {
+      upsert: false,
+      contentType: file.type || undefined,
+    });
     if (error) throw error;
     const { data } = supabase.storage.from(bucket).getPublicUrl(path);
     return data.publicUrl;
@@ -208,12 +225,44 @@ export default function App() {
     if (!supabase) return;
     await supabase.auth.signOut();
     setConsultas([]);
+    setEditandoProyectoId(null);
+    setEditandoArticuloId(null);
   }
 
-  async function handleCrearProyecto(e) {
+  function cancelarEdicionProyecto() {
+    setEditandoProyectoId(null);
+    setNuevoProyecto(PROYECTO_VACIO);
+    setFilesFotos([]);
+    setFileAntes(null);
+    setFileDespues(null);
+    setFileVideo(null);
+  }
+
+  function handleIniciarEdicionProyecto(p) {
+    setEditandoProyectoId(p.id);
+    setNuevoProyecto({
+      titulo: p.titulo || '',
+      descripcion: p.descripcion || '',
+      tipo_instalacion: p.tipo_instalacion || '',
+      equipos: p.equipos || '',
+      fecha: p.fecha || new Date().toISOString().slice(0, 10),
+      ubicacion: p.ubicacion || 'Salta Capital y alrededores',
+      categoria: p.categoria || CATEGORIAS_PROYECTOS[0],
+      video_url: p.video_url || '',
+      publicado: p.publicado ?? true,
+    });
+    setFilesFotos([]);
+    setFileAntes(null);
+    setFileDespues(null);
+    setFileVideo(null);
+    setStatusMsg(`Editando proyecto: "${p.titulo}"`);
+  }
+
+  async function handleGuardarProyecto(e) {
     e.preventDefault();
     if (!supabase || !session) return;
-    setStatusMsg('Subiendo archivos y guardando proyecto...');
+    setGuardandoProyecto(true);
+    setStatusMsg(editandoProyectoId ? 'Actualizando proyecto...' : 'Subiendo archivos y guardando proyecto...');
     try {
       const urlsFotos = [];
       for (const f of filesFotos) {
@@ -228,69 +277,108 @@ export default function App() {
         videoFinalUrl = await subirArchivo(BUCKET_VIDEOS, fileVideo, 'instalaciones');
       }
 
-      const { error } = await supabase.from('proyectos').insert([
-        {
+      if (editandoProyectoId) {
+        const actual = proyectos.find((p) => p.id === editandoProyectoId);
+        const payload = {
           ...nuevoProyecto,
-          fotos: urlsFotos,
-          foto_antes: fotoAntesUrl,
-          foto_despues: fotoDespuesUrl,
-          video_url: videoFinalUrl,
-        },
-      ]);
-      if (error) throw error;
-
-      setNuevoProyecto({
-        titulo: '',
-        descripcion: '',
-        tipo_instalacion: '',
-        equipos: '',
-        fecha: new Date().toISOString().slice(0, 10),
-        ubicacion: 'Salta Capital y alrededores',
-        categoria: CATEGORIAS_PROYECTOS[0],
-        video_url: '',
-        publicado: true,
-      });
-      setFilesFotos([]);
-      setFileAntes(null);
-      setFileDespues(null);
-      setFileVideo(null);
-      setStatusMsg('Proyecto guardado en Supabase.');
+          fotos: urlsFotos.length > 0 ? [...(actual?.fotos || []), ...urlsFotos] : actual?.fotos || [],
+          foto_antes: fotoAntesUrl || actual?.foto_antes || null,
+          foto_despues: fotoDespuesUrl || actual?.foto_despues || null,
+          video_url: fileVideo ? videoFinalUrl : (nuevoProyecto.video_url.trim() || null),
+        };
+        const { error } = await supabase.from('proyectos').update(payload).eq('id', editandoProyectoId);
+        if (error) throw error;
+        cancelarEdicionProyecto();
+        setStatusMsg('Proyecto actualizado correctamente.');
+      } else {
+        const { error } = await supabase.from('proyectos').insert([
+          {
+            ...nuevoProyecto,
+            fotos: urlsFotos,
+            foto_antes: fotoAntesUrl,
+            foto_despues: fotoDespuesUrl,
+            video_url: videoFinalUrl,
+          },
+        ]);
+        if (error) throw error;
+        cancelarEdicionProyecto();
+        setStatusMsg('Proyecto guardado en Supabase.');
+      }
       await cargarAdminDatos();
     } catch (err) {
       setStatusMsg(`Error al guardar proyecto: ${err.message}`);
+    } finally {
+      setGuardandoProyecto(false);
     }
   }
 
   async function handleEliminarProyecto(id) {
     if (!supabase || !session) return;
-    await supabase.from('proyectos').delete().eq('id', id);
+    const { error } = await supabase.from('proyectos').delete().eq('id', id);
+    if (error) {
+      setStatusMsg(`Error al eliminar proyecto: ${error.message}`);
+      return;
+    }
+    if (editandoProyectoId === id) cancelarEdicionProyecto();
+    setStatusMsg('Proyecto eliminado.');
     await cargarAdminDatos();
   }
 
-  async function handleCrearArticulo(e) {
+  function cancelarEdicionArticulo() {
+    setEditandoArticuloId(null);
+    setNuevoArticulo(ARTICULO_VACIO);
+  }
+
+  function handleIniciarEdicionArticulo(a) {
+    setEditandoArticuloId(a.id);
+    setNuevoArticulo({
+      titulo: a.titulo || '',
+      categoria: a.categoria || CATEGORIAS_GUIA[0],
+      explicacion: a.explicacion || '',
+      ejemplos: a.ejemplos || '',
+      ventajas_desventajas: a.ventajas_desventajas || '',
+      recomendaciones: a.recomendaciones || '',
+      estado: a.estado || 'publicado',
+    });
+    setStatusMsg(`Editando artículo: "${a.titulo}"`);
+  }
+
+  async function handleGuardarArticulo(e) {
     e.preventDefault();
     if (!supabase || !session) return;
-    const { error } = await supabase.from('articulos_guia').insert([nuevoArticulo]);
-    if (error) {
-      setStatusMsg(`Error al guardar artículo: ${error.message}`);
-      return;
+    setGuardandoArticulo(true);
+    try {
+      if (editandoArticuloId) {
+        const { error } = await supabase
+          .from('articulos_guia')
+          .update(nuevoArticulo)
+          .eq('id', editandoArticuloId);
+        if (error) throw error;
+        cancelarEdicionArticulo();
+        setStatusMsg('Artículo actualizado correctamente.');
+      } else {
+        const { error } = await supabase.from('articulos_guia').insert([nuevoArticulo]);
+        if (error) throw error;
+        cancelarEdicionArticulo();
+        setStatusMsg('Artículo guardado en la biblioteca.');
+      }
+      await cargarAdminDatos();
+    } catch (err) {
+      setStatusMsg(`Error al guardar artículo: ${err.message}`);
+    } finally {
+      setGuardandoArticulo(false);
     }
-    setNuevoArticulo({
-      titulo: '',
-      categoria: CATEGORIAS_GUIA[0],
-      explicacion: '',
-      ejemplos: '',
-      ventajas_desventajas: '',
-      recomendaciones: '',
-      estado: 'publicado',
-    });
-    setStatusMsg('Artículo guardado en la biblioteca.');
-    await cargarAdminDatos();
   }
 
   async function handleEliminarArticulo(id) {
     if (!supabase || !session) return;
-    await supabase.from('articulos_guia').delete().eq('id', id);
+    const { error } = await supabase.from('articulos_guia').delete().eq('id', id);
+    if (error) {
+      setStatusMsg(`Error al eliminar artículo: ${error.message}`);
+      return;
+    }
+    if (editandoArticuloId === id) cancelarEdicionArticulo();
+    setStatusMsg('Artículo eliminado.');
     await cargarAdminDatos();
   }
 
@@ -332,10 +420,7 @@ export default function App() {
       {/* HEADER */}
       <header className="sticky top-0 z-40 bg-[#0a1628]/95 backdrop-blur border-b border-[#0066ff]/30">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <button
-            onClick={() => setTab('inicio')}
-            className="flex items-center gap-2.5 text-left"
-          >
+          <button onClick={() => setTab('inicio')} className="flex items-center gap-2.5 text-left">
             <div className="w-10 h-10 rounded-lg bg-[#0066ff]/20 border border-[#00d4ff] flex items-center justify-center">
               <Shield className="w-5 h-5 text-[#00d4ff]" />
             </div>
@@ -685,7 +770,32 @@ export default function App() {
                             />
                           </div>
                         ) : (
-                          <video src={emb.src} controls preload="metadata" className="w-full rounded-xl border border-slate-700" />
+                          <div className="space-y-2">
+                            <video
+                              controls
+                              playsInline
+                              preload="metadata"
+                              onError={() => setVideoError(true)}
+                              className="w-full rounded-xl border border-slate-700 bg-black"
+                            >
+                              <source src={emb.src} type="video/mp4" />
+                            </video>
+                            {videoError && (
+                              <div className="p-3 rounded-lg bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  El navegador no pudo decodificar este MP4 (frecuente en videos reenviados de WhatsApp).
+                                </span>
+                                <a
+                                  href={emb.src}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="underline font-semibold text-white"
+                                >
+                                  Abrir / descargar video
+                                </a>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
@@ -895,7 +1005,9 @@ export default function App() {
                       {consultas.map((c) => (
                         <div key={c.id} className="p-4 rounded-lg bg-[#050b14] border border-slate-800 flex flex-wrap justify-between gap-3">
                           <div className="space-y-1 text-sm">
-                            <div className="font-semibold">{c.nombre} · {c.telefono}</div>
+                            <div className="font-semibold">
+                              {c.nombre} · {c.telefono}
+                            </div>
                             <div className="text-xs text-[#00d4ff]">{c.servicio}</div>
                             <p className="text-slate-300">{c.descripcion}</p>
                           </div>
@@ -914,11 +1026,24 @@ export default function App() {
                   )}
                 </div>
 
-                {/* NUEVO PROYECTO */}
-                <form onSubmit={handleCrearProyecto} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
-                  <h2 className="text-xl font-bold flex items-center gap-2">
-                    <Plus className="w-5 h-5 text-[#00d4ff]" /> Publicar proyecto
-                  </h2>
+                {/* PROYECTOS: CREAR / EDITAR / ELIMINAR */}
+                <form onSubmit={handleGuardarProyecto} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xl font-bold flex items-center gap-2">
+                      <Plus className="w-5 h-5 text-[#00d4ff]" />{' '}
+                      {editandoProyectoId ? 'Editar proyecto' : 'Publicar proyecto'}
+                    </h2>
+                    {editandoProyectoId && (
+                      <button
+                        type="button"
+                        onClick={cancelarEdicionProyecto}
+                        className="text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:border-white"
+                      >
+                        Cancelar edición
+                      </button>
+                    )}
+                  </div>
+
                   <div className="grid sm:grid-cols-2 gap-3">
                     <input
                       required
@@ -988,27 +1113,68 @@ export default function App() {
                       <input type="file" accept="video/mp4,video/webm" onChange={(e) => setFileVideo(e.target.files?.[0] || null)} />
                     </label>
                   </div>
-                  <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm">
-                    Guardar proyecto
+                  <button
+                    type="submit"
+                    disabled={guardandoProyecto}
+                    className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm disabled:opacity-50"
+                  >
+                    {guardandoProyecto
+                      ? 'Guardando...'
+                      : editandoProyectoId
+                        ? 'Guardar cambios del proyecto'
+                        : 'Guardar proyecto'}
                   </button>
 
                   <div className="pt-3 space-y-2">
                     {proyectos.map((p) => (
-                      <div key={p.id} className="flex items-center justify-between p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm">
-                        <span>{p.titulo} ({p.categoria})</span>
-                        <button onClick={() => handleEliminarProyecto(p.id)} className="text-red-400 hover:text-red-300">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm"
+                      >
+                        <span>
+                          {p.titulo} ({p.categoria})
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleIniciarEdicionProyecto(p)}
+                            className="text-[#00d4ff] hover:text-white"
+                            title="Editar proyecto"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarProyecto(p.id)}
+                            className="text-red-400 hover:text-red-300"
+                            title="Eliminar proyecto"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </form>
 
-                {/* NUEVO ARTÍCULO */}
-                <form onSubmit={handleCrearArticulo} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
-                  <h2 className="text-xl font-bold flex items-center gap-2">
-                    <CheckCircle2 className="w-5 h-5 text-[#00d4ff]" /> Publicar artículo en "Qué debes saber"
-                  </h2>
+                {/* ARTÍCULOS: CREAR / EDITAR / ELIMINAR */}
+                <form onSubmit={handleGuardarArticulo} className="p-5 rounded-xl bg-[#0a1628] border border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xl font-bold flex items-center gap-2">
+                      <CheckCircle2 className="w-5 h-5 text-[#00d4ff]" />{' '}
+                      {editandoArticuloId ? 'Editar artículo' : 'Publicar artículo en "Qué debes saber"'}
+                    </h2>
+                    {editandoArticuloId && (
+                      <button
+                        type="button"
+                        onClick={cancelarEdicionArticulo}
+                        className="text-xs px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:border-white"
+                      >
+                        Cancelar edición
+                      </button>
+                    )}
+                  </div>
+
                   <div className="grid sm:grid-cols-3 gap-3">
                     <input
                       required
@@ -1064,17 +1230,45 @@ export default function App() {
                       className="px-3 py-2 rounded-lg bg-[#050b14] border border-slate-700 text-sm"
                     />
                   </div>
-                  <button type="submit" className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm">
-                    Guardar artículo
+                  <button
+                    type="submit"
+                    disabled={guardandoArticulo}
+                    className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold text-sm disabled:opacity-50"
+                  >
+                    {guardandoArticulo
+                      ? 'Guardando...'
+                      : editandoArticuloId
+                        ? 'Guardar cambios del artículo'
+                        : 'Guardar artículo'}
                   </button>
 
                   <div className="pt-3 space-y-2">
                     {articulos.map((a) => (
-                      <div key={a.id} className="flex items-center justify-between p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm">
-                        <span>{a.titulo} · <em className="text-[#00d4ff]">{a.estado}</em></span>
-                        <button onClick={() => handleEliminarArticulo(a.id)} className="text-red-400 hover:text-red-300">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#050b14] border border-slate-800 text-sm"
+                      >
+                        <span>
+                          {a.titulo} · <em className="text-[#00d4ff]">{a.estado}</em>
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleIniciarEdicionArticulo(a)}
+                            className="text-[#00d4ff] hover:text-white"
+                            title="Editar artículo"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEliminarArticulo(a.id)}
+                            className="text-red-400 hover:text-red-300"
+                            title="Eliminar artículo"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
