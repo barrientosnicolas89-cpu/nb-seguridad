@@ -91,6 +91,60 @@ function getVideoEmbed(url) {
   return { kind: 'file', src: clean };
 }
 
+function LogoNBTech({ compact = false }) {
+  return (
+    <div className="flex items-center gap-3 text-left">
+      <svg
+        viewBox="0 0 120 120"
+        className={compact ? 'w-10 h-10 shrink-0' : 'w-12 h-12 shrink-0'}
+        aria-label="Logo NB Tech Security"
+      >
+        <defs>
+          <linearGradient id="nbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#22e5ff" />
+            <stop offset="55%" stopColor="#0095ff" />
+            <stop offset="100%" stopColor="#1b5cff" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M60 10 L102 26 V58 C102 85 83 103 60 112 C37 103 18 85 18 58 V26 Z"
+          fill="#061224"
+          stroke="url(#nbGrad)"
+          strokeWidth="5"
+        />
+        <line x1="60" y1="13" x2="60" y2="109" stroke="#22e5ff" strokeOpacity="0.45" strokeWidth="1.5" />
+        <path d="M66 34 A22 22 0 0 1 88 44" fill="none" stroke="url(#nbGrad)" strokeWidth="4" strokeLinecap="round" />
+        <path d="M66 43 A13 13 0 0 1 80 50" fill="none" stroke="url(#nbGrad)" strokeWidth="4" strokeLinecap="round" />
+        <path
+          d="M27 78 V44 L45 68 V44"
+          fill="none"
+          stroke="#22e5ff"
+          strokeWidth="6.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M74 47 H88 A8 8 0 0 1 88 63 H74 H90 A8 8 0 0 1 90 79 H74 Z"
+          fill="none"
+          stroke="url(#nbGrad)"
+          strokeWidth="6"
+          strokeLinejoin="round"
+        />
+        <circle cx="60" cy="66" r="14" fill="#050b14" stroke="url(#nbGrad)" strokeWidth="3.5" />
+        <circle cx="60" cy="66" r="5" fill="#22e5ff" />
+      </svg>
+      <div>
+        <div className="font-extrabold tracking-wider text-sm sm:text-base text-white leading-tight">
+          NB TECH SECURITY
+        </div>
+        <div className="text-[10px] sm:text-[11px] tracking-widest uppercase text-[#38d9ff]">
+          VIDEOVIGILANCIA &amp; MONITOREO
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState('inicio');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -105,6 +159,7 @@ export default function App() {
   const [catProyecto, setCatProyecto] = useState('Todas');
   const [proyectoActivo, setProyectoActivo] = useState(null);
   const [videoError, setVideoError] = useState(false);
+  const [imagenAmpliada, setImagenAmpliada] = useState(null);
   const [catGuia, setCatGuia] = useState('Todas');
   const [busquedaGuia, setBusquedaGuia] = useState('');
 
@@ -177,6 +232,7 @@ export default function App() {
 
   useEffect(() => {
     setVideoError(false);
+    setImagenAmpliada(null);
   }, [proyectoActivo]);
 
   async function subirArchivo(bucket, file, carpeta) {
@@ -420,14 +476,8 @@ export default function App() {
       {/* HEADER */}
       <header className="sticky top-0 z-40 bg-[#0a1628]/95 backdrop-blur border-b border-[#0066ff]/30">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <button onClick={() => setTab('inicio')} className="flex items-center gap-2.5 text-left">
-            <div className="w-10 h-10 rounded-lg bg-[#0066ff]/20 border border-[#00d4ff] flex items-center justify-center">
-              <Shield className="w-5 h-5 text-[#00d4ff]" />
-            </div>
-            <div>
-              <div className="font-bold tracking-wide text-sm sm:text-base">NB SEGURIDAD</div>
-              <div className="text-[11px] text-[#00d4ff]">Tu seguridad, nuestra prioridad</div>
-            </div>
+          <button onClick={() => setTab('inicio')} className="text-left">
+            <LogoNBTech compact />
           </button>
 
           <nav className="hidden lg:flex items-center gap-5 text-sm">
@@ -446,7 +496,7 @@ export default function App() {
 
           <div className="hidden sm:flex items-center gap-2">
             <a
-              href={getWaUrl('Hola NB Seguridad, quiero solicitar un presupuesto en Salta Capital y alrededores.')}
+              href={getWaUrl('Hola NB Tech Security, quiero solicitar un presupuesto en Salta Capital y alrededores.')}
               target="_blank"
               rel="noreferrer"
               className="px-4 py-2 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-sm font-semibold transition"
@@ -519,11 +569,11 @@ export default function App() {
                 Protegemos lo que más importa. Soluciones en seguridad electrónica, videovigilancia y tecnología para tu hogar y negocio
               </h1>
               <p className="text-slate-300 max-w-2xl text-base sm:text-lg">
-                Tu seguridad, nuestra prioridad. Instalación, configuración, mantenimiento y asesoramiento técnico con enfoque profesional.
+                Videovigilancia &amp; Monitoreo. Instalación, configuración, mantenimiento y asesoramiento técnico con enfoque profesional.
               </p>
               <div className="flex flex-wrap gap-3">
                 <a
-                  href={getWaUrl('Hola NB Seguridad, quiero solicitar un presupuesto.')}
+                  href={getWaUrl('Hola NB Tech Security, quiero solicitar un presupuesto.')}
                   target="_blank"
                   rel="noreferrer"
                   className="px-6 py-3 rounded-xl bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition"
@@ -635,7 +685,7 @@ export default function App() {
                     </p>
                   </div>
                   <a
-                    href={getWaUrl(`Hola NB Seguridad, quiero consultar por: ${servicio}.`)}
+                    href={getWaUrl(`Hola NB Tech Security, quiero consultar por: ${servicio}.`)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex justify-center px-4 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-sm font-semibold transition"
@@ -731,14 +781,44 @@ export default function App() {
                     <div className="grid sm:grid-cols-2 gap-4">
                       {proyectoActivo.foto_antes && (
                         <div>
-                          <div className="text-xs text-slate-400 mb-1">Antes</div>
-                          <img src={proyectoActivo.foto_antes} alt="Antes" className="w-full h-48 object-cover rounded-lg" />
+                          <div className="text-xs text-slate-400 mb-1">Antes · Tocá para ampliar</div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImagenAmpliada({
+                                src: proyectoActivo.foto_antes,
+                                titulo: `${proyectoActivo.titulo} — Antes`,
+                              })
+                            }
+                            className="block w-full group"
+                          >
+                            <img
+                              src={proyectoActivo.foto_antes}
+                              alt="Antes"
+                              className="w-full h-48 object-cover rounded-lg border border-slate-700 group-hover:border-[#00d4ff] transition cursor-zoom-in"
+                            />
+                          </button>
                         </div>
                       )}
                       {proyectoActivo.foto_despues && (
                         <div>
-                          <div className="text-xs text-[#00d4ff] mb-1">Después</div>
-                          <img src={proyectoActivo.foto_despues} alt="Después" className="w-full h-48 object-cover rounded-lg" />
+                          <div className="text-xs text-[#00d4ff] mb-1">Después · Tocá para ampliar</div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImagenAmpliada({
+                                src: proyectoActivo.foto_despues,
+                                titulo: `${proyectoActivo.titulo} — Después`,
+                              })
+                            }
+                            className="block w-full group"
+                          >
+                            <img
+                              src={proyectoActivo.foto_despues}
+                              alt="Después"
+                              className="w-full h-48 object-cover rounded-lg border border-slate-700 group-hover:border-[#00d4ff] transition cursor-zoom-in"
+                            />
+                          </button>
                         </div>
                       )}
                     </div>
@@ -747,7 +827,23 @@ export default function App() {
                   {proyectoActivo.fotos?.length > 0 && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                       {proyectoActivo.fotos.map((url, idx) => (
-                        <img key={idx} src={url} alt={`Foto ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            setImagenAmpliada({
+                              src: url,
+                              titulo: `${proyectoActivo.titulo} — Foto ${idx + 1}`,
+                            })
+                          }
+                          className="block w-full group"
+                        >
+                          <img
+                            src={url}
+                            alt={`Foto ${idx + 1}`}
+                            className="w-full h-32 object-cover rounded-lg border border-slate-700 group-hover:border-[#00d4ff] transition cursor-zoom-in"
+                          />
+                        </button>
                       ))}
                     </div>
                   )}
@@ -800,6 +896,33 @@ export default function App() {
                       </div>
                     );
                   })()}
+                </div>
+              </div>
+            )}
+
+            {imagenAmpliada && (
+              <div
+                onClick={() => setImagenAmpliada(null)}
+                className="fixed inset-0 z-[60] bg-black/95 flex flex-col items-center justify-center p-4"
+              >
+                <div onClick={(e) => e.stopPropagation()} className="max-w-5xl w-full space-y-3">
+                  <div className="flex items-center justify-between gap-4 text-sm">
+                    <span className="text-[#00d4ff] font-medium truncate">{imagenAmpliada.titulo}</span>
+                    <button
+                      type="button"
+                      onClick={() => setImagenAmpliada(null)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0a1628] border border-slate-700 hover:border-[#00d4ff] flex items-center gap-1.5"
+                    >
+                      <X className="w-4 h-4" /> Cerrar
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-center max-h-[82vh] overflow-auto rounded-xl border border-[#0066ff]/40 bg-[#050b14]">
+                    <img
+                      src={imagenAmpliada.src}
+                      alt={imagenAmpliada.titulo}
+                      className="max-h-[80vh] w-auto max-w-full object-contain"
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -867,7 +990,7 @@ export default function App() {
               <Users className="w-7 h-7 text-[#00d4ff]" /> Nosotros
             </h1>
             <p className="text-slate-200 leading-relaxed text-lg">
-              En NB Seguridad trabajamos para brindar soluciones tecnológicas que ayuden a proteger hogares, comercios y espacios de trabajo. Nos enfocamos en la instalación, configuración, mantenimiento y asesoramiento en sistemas de videovigilancia, priorizando la atención personalizada y el compromiso con cada proyecto.
+              En NB Tech Security trabajamos para brindar soluciones tecnológicas que ayuden a proteger hogares, comercios y espacios de trabajo. Nos enfocamos en la instalación, configuración, mantenimiento y asesoramiento en sistemas de videovigilancia, priorizando la atención personalizada y el compromiso con cada proyecto.
             </p>
             <p className="text-sm text-[#00d4ff]">Zona de atención: Salta Capital y alrededores, Argentina.</p>
           </section>
@@ -881,7 +1004,7 @@ export default function App() {
                 Completá el formulario técnico para dejar tu consulta registrada o escribinos directo por WhatsApp.
               </p>
               <a
-                href={getWaUrl('Hola NB Seguridad, quiero realizar una consulta técnica.')}
+                href={getWaUrl('Hola NB Tech Security, quiero realizar una consulta técnica.')}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] font-semibold transition"
@@ -984,7 +1107,7 @@ export default function App() {
               <div className="space-y-8">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h1 className="text-2xl font-bold">Panel de Administración — NB Seguridad</h1>
+                    <h1 className="text-2xl font-bold">Panel de Administración — NB Tech Security</h1>
                     <p className="text-xs text-slate-400">Sesión activa: {session.user.email}</p>
                   </div>
                   <button
@@ -1281,12 +1404,12 @@ export default function App() {
 
       {/* FOOTER */}
       <footer className="border-t border-slate-800 bg-[#0a1628] py-6 px-4 text-center text-xs text-slate-400">
-        NB Seguridad · Tu seguridad, nuestra prioridad · Salta Capital y alrededores, Argentina
+        NB Tech Security · Videovigilancia &amp; Monitoreo · Salta Capital y alrededores, Argentina
       </footer>
 
       {/* BOTÓN FLOTANTE WHATSAPP */}
       <a
-        href={getWaUrl('Hola NB Seguridad, necesito asistencia técnica.')}
+        href={getWaUrl('Hola NB Tech Security, necesito asistencia técnica.')}
         target="_blank"
         rel="noreferrer"
         className="fixed bottom-5 right-5 z-40 px-4 py-3 rounded-full bg-[#0066ff] hover:bg-[#00d4ff] hover:text-[#050b14] text-white font-semibold text-sm shadow-lg flex items-center gap-2 transition"
